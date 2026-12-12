@@ -1,6 +1,8 @@
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { compare } from 'bcryptjs';
+import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
@@ -13,6 +15,8 @@ describe('EventGo con PostgreSQL aislado', () => {
   let token: string;
   const api = '/api/v1';
   const login = () => request(app.getHttpServer()).post(api + '/auth/login');
+  const register = () =>
+    request(app.getHttpServer()).post(api + '/auth/register');
   const get = (path: string, bearer = token) =>
     request(app.getHttpServer())
       .get(api + path)
@@ -99,7 +103,7 @@ describe('EventGo con PostgreSQL aislado', () => {
   });
 
   it('B09/B14 seed repetible y páginas sin solapamiento', async () => {
-    expect(await db.user.count()).toBe(1);
+    expect(await db.user.count({ where: { demoKey: 'starter' } })).toBe(1);
     expect(
       await db.event.count({ where: { demoKey: { startsWith: 'starter-' } } }),
     ).toBe(12);
@@ -179,8 +183,69 @@ describe('EventGo con PostgreSQL aislado', () => {
       expect(body.meta.total).toBe(0);
     }
   });
-  it('B15 límite de solicitudes al login', async () => {
-    for (let i = 0; i < 4; i++) await login().send({}).expect(400);
-    await login().send({}).expect(429);
+  it('registra, emite una sesión y conserva la cuenta ante un correo repetido', async () => {
+    const address = randomUUID() + '@example.test';
+    const secret = ' ' + randomBytes(12).toString('hex') + ' ';
+    const { body, text } = await register()
+      .send({
+        name: '  Sofía   Torres ',
+        email: ' ' + address.toUpperCase() + ' ',
+        password: secret,
+      })
+      .expect('Cache-Control', 'no-store')
+      .expect(201);
+    expect(body.user).toEqual({
+      id: expect.any(Number),
+      name: 'Sofía Torres',
+      email: address,
+    });
+    expect(text).not.toContain(secret);
+    expect(body.tokenType).toBe('Bearer');
+    await get('/auth/me', body.accessToken).expect(200, body.user);
+    const row = await db.user.findUniqueOrThrow({ where: { email: address } });
+    expect(row.demoKey).toBeNull();
+    expect(await compare(secret, row.passwordHash)).toBe(true);
+    expect(text).not.toContain(row.passwordHash);
+    await register()
+      .send({ name: 'Otra persona', email: address, password })
+      .expect(409);
+    const loggedIn = await login()
+      .send({ email: address, password: secret })
+      .expect(200);
+    expect(loggedIn.body.user).toEqual(body.user);
+  });
+
+  it('rechaza registros inválidos antes de guardar la cuenta', async () => {
+    const fields = {
+      name: 'Sofía',
+      email: randomUUID() + '@example.test',
+      password,
+    };
+    for (const invalid of [
+      { name: '  ' },
+      { name: 'a'.repeat(81) },
+      { email: 'sin-arroba' },
+      { password: 'x'.repeat(7) },
+      { password: ' '.repeat(8) },
+      { password: 'ñ'.repeat(37) },
+      { demoKey: 'starter' },
+    ]) {
+      await register()
+        .send({ ...fields, ...invalid })
+        .expect(400);
+    }
+    expect(
+      await db.user.findUnique({ where: { email: fields.email } }),
+    ).toBeNull();
+  });
+
+  it('B15 limita por separado los intentos de inicio de sesión y registro', async () => {
+    for (const endpoint of [login, register]) {
+      const { headers } = await endpoint().send({}).expect(400);
+      expect(headers['x-ratelimit-limit']).toBe('10');
+      const remaining = Number(headers['x-ratelimit-remaining']);
+      for (let i = 0; i < remaining; i++) await endpoint().send({}).expect(400);
+      await endpoint().send({}).expect(429);
+    }
   });
 });

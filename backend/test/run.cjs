@@ -23,6 +23,12 @@ function run(...args) {
 }
 run('node_modules/prisma/build/index.js', 'migrate', 'deploy');
 for (let i = 0; i < 2; i++) run('--import', 'tsx', 'prisma/seed.ts');
+if (process.argv[2] === '--serve') {
+  // Para la prueba de registro en el emulador, sin escribir en la base del curso.
+  Object.assign(process.env, env, { HOST: '127.0.0.1', PORT: '3012' });
+  require('../dist/main.js');
+  return;
+}
 run(
   '--experimental-vm-modules',
   'node_modules/jest/bin/jest.js',

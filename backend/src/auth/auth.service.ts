@@ -1,23 +1,51 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { compare, hashSync } from 'bcryptjs';
+import { Prisma } from '@prisma/client';
+import { compare, hash, hashSync } from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import type { LoginDto } from './login.dto';
+import type { RegisterDto } from './register.dto';
 
 const publicFields = { id: true, name: true, email: true };
+const hashCost = 12;
 export type PublicUser = { id: number; name: string; email: string };
 
 @Injectable()
 export class AuthService {
   // Mantener el coste de bcrypt aun cuando no exista el correo.
-  private readonly dummy = hashSync(randomBytes(32).toString('hex'), 12);
+  private readonly dummy = hashSync(randomBytes(32).toString('hex'), hashCost);
   constructor(
     private readonly db: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
   ) {}
+
+  async register({ name, email, password }: RegisterDto) {
+    const passwordHash = await hash(password, hashCost);
+    let user: PublicUser;
+    try {
+      user = await this.db.user.create({
+        data: { name, email, passwordHash },
+        select: publicFields,
+      });
+    } catch (error) {
+      // La restricción de PostgreSQL también cubre registros simultáneos.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Este correo ya está registrado.');
+      }
+      throw error;
+    }
+    return this.issueSession(user);
+  }
 
   async login({ email, password }: LoginDto) {
     const account = await this.db.user.findUnique({
@@ -28,7 +56,10 @@ export class AuthService {
     if (!account || !valid || Buffer.byteLength(password) > 72) {
       throw new UnauthorizedException('Correo o contraseña incorrectos.');
     }
-    const { id, name, email: address } = account;
+    return this.issueSession(account);
+  }
+
+  private async issueSession({ id, name, email }: PublicUser) {
     const expiresIn = this.config.getOrThrow<number>('JWT_SECONDS');
     const accessToken = await this.jwt.signAsync(
       { sub: String(id) },
@@ -38,7 +69,7 @@ export class AuthService {
       accessToken,
       tokenType: 'Bearer',
       expiresIn,
-      user: { id, name, email: address },
+      user: { id, name, email },
     };
   }
 

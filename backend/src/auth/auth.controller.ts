@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiOperation,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -17,11 +18,21 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { JwtGuard, type AuthRequest } from './jwt.guard';
 import { LoginDto } from './login.dto';
+import { RegisterDto } from './register.dto';
 
 @Controller('auth')
 @ApiUnauthorizedResponse({ description: 'Credenciales o sesión inválidas' })
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  @Post('register')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(ThrottlerGuard)
+  @ApiOperation({ summary: 'Crear una cuenta e iniciar sesión' })
+  @ApiConflictResponse({ description: 'Correo ya registrado' })
+  register(@Body() dto: RegisterDto) {
+    return this.auth.register(dto);
+  }
 
   @Post('login')
   @HttpCode(200)
