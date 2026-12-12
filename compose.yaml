@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:17
+    container_name: eventgo-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-eventgo}
+      POSTGRES_USER: ${DB_USER:-eventgo}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5434}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  backend:
+    build: ./backend
+    container_name: eventgo-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${DB_USER:-eventgo}:${DB_PASSWORD_URL:-${DB_PASSWORD}}@db:5432/${DB_NAME:-eventgo}?schema=public&connect_timeout=4&pool_timeout=5
+      PORT: 3000
+      HOST: 0.0.0.0
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRES_IN: 15m
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  test-db:
+    profiles: ["test"]
+    image: postgres:17
+    environment:
+      POSTGRES_DB: eventgo_test
+      POSTGRES_USER: tester
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+    ports:
+      - "127.0.0.1:55434:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tester", "-d", "eventgo_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:

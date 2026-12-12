@@ -1,0 +1,129 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum PaymentStatus {
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id            Int            @id @default(autoincrement())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  createAt      DateTime       @default(now())
+  updatedAt     DateTime       @default(now()) @updatedAt
+  demoKey       String?        @unique
+  orders        Order[]
+  devices       DeviceToken[]
+  notifications Notification[]
+}
+
+model Category {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique
+  slug   String  @unique
+  events Event[]
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
+model Event {
+  id          Int         @id @default(autoincrement())
+  title       String
+  description String
+  location    String
+  city        String      @default("")
+  demoKey     String?     @unique
+  status      EventStatus @default(DRAFT)
+  currency    String      @default("COP")
+  updatedAt   DateTime    @default(now()) @updatedAt
+  startsAt    DateTime
+  priceCop    Int
+  capacity    Int
+  imageUrl    String?
+  imageKey    String?
+  featured    Boolean     @default(false)
+  categoryId  Int
+  category    Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  items       OrderItem[]
+  createAt    DateTime    @default(now())
+
+  @@index([categoryId])
+  @@index([startsAt])
+  @@index([status, startsAt, id])
+}
+
+model Order {
+  id        Int         @id @default(autoincrement())
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id])
+  status    OrderStatus @default(PENDING)
+  totalCop  Int
+  items     OrderItem[]
+  payment   Payment?
+  tickets   Ticket[]
+  createdAt DateTime    @default(now())
+}
+
+model OrderItem {
+  id           Int   @id @default(autoincrement())
+  orderId      Int
+  eventId      Int
+  quantity     Int
+  unitPriceCop Int
+  order        Order @relation(fields: [orderId], references: [id])
+  event        Event @relation(fields: [eventId], references: [id])
+}
+
+model Payment {
+  id        Int           @id @default(autoincrement())
+  orderId   Int           @unique
+  order     Order         @relation(fields: [orderId], references: [id])
+  method    String
+  status    PaymentStatus
+  reference String        @unique
+  createdAt DateTime      @default(now())
+}
+
+model Ticket {
+  id        Int      @id @default(autoincrement())
+  orderId   Int
+  order     Order    @relation(fields: [orderId], references: [id])
+  qrCode    String   @unique
+  createdAt DateTime @default(now())
+}
+
+model DeviceToken {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  token     String   @unique
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id])
+  title     String
+  body      String
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+}

@@ -1,10 +1,22 @@
+import { EventsModule } from './events/events.module';
+import { CategoriesModule } from './categories/categories.module';
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { ConfigModule } from '@nestjs/config';
+import { AuthModule } from './auth/auth.module';
+import { validateEnvironment } from './config/environment';
+import { HealthController } from './health/health.controller';
+import { HealthService } from './health/health.service';
+import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
-  imports: [],
-  controllers: [AppController],
-  providers: [AppService],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
+    PrismaModule,
+    AuthModule,
+    EventsModule,
+    CategoriesModule,
+  ],
+  controllers: [HealthController],
+  providers: [HealthService],
 })
 export class AppModule {}

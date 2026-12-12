@@ -1,27 +1,51 @@
-# Credenciales: no subir jamás a GitHub
-
+# Solo se publican las dos plantillas de entorno revisadas.
 .env
-\*\*/.env
-!.env.example
+.env.*
+*.env
+!/.env.example
+!/backend/.env.example
+.envrc
+.docente/
+/CODEX_EVENTGO.md
+/.github/modernize/.runtime/
+.codex/
+.aws/
+.ssh/
+.npmrc
+.netrc
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+key.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+credentials.json
+secrets.json
+*.log
+*.dump
+*.sqlite*
+*.apk
+*.aab
+*.ipa
 
-# Dependencias / compilaciones
-
+# Archivos generados
 **/node_modules/
 **/dist/
 **/build/
 **/.dart_tool/
-**/.flutter-plugins\*
+**/.flutter-plugins*
 **/coverage/
-\*\*/generated/
-
-# Sistema / editor
-
+**/generated/
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-
-# Credenciales de Firebase
-
-**/_service-account_.json
-**/firebase-adminsdk\*.json
+**/*service-account*.json
+**/firebase-adminsdk*.json

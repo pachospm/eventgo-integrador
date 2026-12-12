@@ -1,29 +1,186 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import type { App } from 'supertest/types';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/config/configure-app';
+import { PrismaService } from '../src/prisma/prisma.service';
 
-describe('AppController (e2e)', () => {
+describe('EventGo con PostgreSQL aislado', () => {
   let app: INestApplication<App>;
-
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
+  let db: PrismaService;
+  let token: string;
+  const api = '/api/v1';
+  const login = () => request(app.getHttpServer()).post(api + '/auth/login');
+  const get = (path: string, bearer = token) =>
+    request(app.getHttpServer())
+      .get(api + path)
+      .set('Authorization', 'Bearer ' + bearer);
+  const email = process.env.SEED_USER_EMAIL!;
+  const password = process.env.SEED_USER_PASSWORD!;
+  beforeAll(async () => {
+    const url = new URL(process.env.DATABASE_URL!);
+    if (
+      url.host !== '127.0.0.1:55434' ||
+      url.pathname !== '/eventgo_test' ||
+      process.env.NODE_ENV !== 'test'
+    )
+      throw new Error('Usa npm run test:e2e con test-db.');
+    const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-
-    app = moduleFixture.createNestApplication();
+    app = fixture.createNestApplication();
+    configureApp(app);
     await app.init();
+    db = app.get(PrismaService);
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  afterAll(async () => {
+    await app?.close();
   });
 
-  afterEach(async () => {
-    await app.close();
+  it('B01/B02 health y respuesta segura ante caída simulada', async () => {
+    await get('/health').expect(200, { status: 'ok' });
+    const probe = jest
+      .spyOn(db, '$queryRaw')
+      .mockRejectedValueOnce(new Error('privado'));
+    try {
+      const { text } = await get('/health').expect(503);
+      expect(text).not.toContain('privado');
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  it('B03/B07 normaliza el correo y emite una sesión válida', async () => {
+    const { body } = await login()
+      .send({ email: ' ' + email.toUpperCase() + ' ', password })
+      .expect(200);
+    expect(body.expiresIn).toBe(900);
+    expect(body.tokenType).toBe('Bearer');
+    expect(body.user).toEqual({
+      id: expect.any(Number),
+      name: 'Valentina Ríos',
+      email,
+    });
+    token = body.accessToken;
+    await get('/auth/me').expect(200, body.user);
+  });
+
+  it('B04/B05 credenciales, campos, validación', async () => {
+    const wrong = await login()
+      .send({ email, password: password + ' ' })
+      .expect(401);
+    const missing = await login()
+      .send({ email: 'otro@eventgo.local', password })
+      .expect(401);
+    expect(missing.body).toEqual(wrong.body);
+    await login().send({ email: 'sin-arroba', password }).expect(400);
+    await login().send({ email }).expect(400);
+    await login().send({ email, password, unknown: true }).expect(400);
+  });
+
+  it('B06 rechaza tokens ausentes, inválidos y vencidos', async () => {
+    await request(app.getHttpServer())
+      .get(api + '/auth/me')
+      .expect(401);
+    await get('/auth/me', 'abc').expect(401);
+    const expired = app.get(JwtService).sign({ sub: '1' }, { expiresIn: -1 });
+    await get('/auth/me', expired).expect(401);
+  });
+
+  it('B08 protege el catálogo y no publica el detalle', async () => {
+    await get('/events', 'invalid').expect(401);
+    await request(app.getHttpServer())
+      .get(api + '/categories')
+      .expect(401);
+    await get('/events/1').expect(404);
+  });
+
+  it('B09/B14 seed repetible y páginas sin solapamiento', async () => {
+    expect(await db.user.count()).toBe(1);
+    expect(
+      await db.event.count({ where: { demoKey: { startsWith: 'starter-' } } }),
+    ).toBe(12);
+    const categories = await get('/categories').expect(200);
+    expect(categories.body).toHaveLength(6);
+    const { body } = await get('/events').expect(200);
+    expect(body.meta).toEqual({ page: 1, limit: 10, total: 12, totalPages: 2 });
+    expect(body.data[0]).toMatchObject({
+      city: 'Bogotá',
+      priceCop: 85000,
+      currency: 'COP',
+      category: { slug: 'musica' },
+    });
+    const second = await get('/events?page=2').expect(200);
+    expect(
+      new Set([...body.data, ...second.body.data].map((e) => e.id)).size,
+    ).toBe(12);
+  });
+
+  it('B10 combina filtros y distingue false', async () => {
+    const music = await db.category.findUniqueOrThrow({
+      where: { slug: 'musica' },
+    });
+    const { body } = await get(
+      '/events?categoryId=' + music.id + '&featured=true&search=FESTIVAL',
+    ).expect(200);
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0].title).toBe('Festival Neón Andino');
+    const other = await get('/events?featured=false').expect(200);
+    expect(other.body.meta.total).toBe(9);
+    expect(
+      other.body.data.every((e: { featured: boolean }) => !e.featured),
+    ).toBe(true);
+  });
+
+  it('B11 valida los parámetros', async () => {
+    for (const param of [
+      'page=0',
+      'page=1.5',
+      'limit=51',
+      'categoryId=x',
+      'featured=0',
+      'limit=',
+      'extra=1',
+      'search=' + 'x'.repeat(101),
+    ]) {
+      await get('/events?' + param).expect(400);
+    }
+  });
+
+  it('B12/B13 excluye vencidos, borradores y cancelados', async () => {
+    for (const status of ['PUBLISHED', 'DRAFT', 'CANCELLED'] as const) {
+      const demoKey = 'oculto-' + status;
+      const startsAt = new Date(
+        Date.now() + (status === 'PUBLISHED' ? -1 : 1) * 86400000,
+      );
+      const { id: categoryId } = await db.category.findFirstOrThrow();
+      await db.event.upsert({
+        where: { demoKey },
+        update: { startsAt },
+        create: {
+          startsAt,
+          categoryId,
+          status,
+          demoKey,
+          title: 'invisible',
+          description: 'prueba',
+          location: 'test',
+          capacity: 1,
+          priceCop: 0,
+        },
+      });
+    }
+    for (const term of ['invisible', '%25', 'sin-resultados']) {
+      const { body } = await get('/events?search=' + term).expect(200);
+      expect(body.data).toEqual([]);
+      expect(body.meta.total).toBe(0);
+    }
+  });
+  it('B15 límite de solicitudes al login', async () => {
+    for (let i = 0; i < 4; i++) await login().send({}).expect(400);
+    await login().send({}).expect(429);
   });
 });
