@@ -62,18 +62,42 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> login(String email, String password) async {
-    if (state != AuthState.signedOut) return;
+  Future<String?> login(String email, String password) =>
+      _authenticate(() => repository.login(email, password));
+
+  Future<String?> register(String name, String email, String password) =>
+      _authenticate(
+        () => repository.register(name, email, password),
+        registering: true,
+      );
+
+  // Cada formulario muestra su propio error aunque se vuelva a la pantalla anterior.
+  Future<String?> _authenticate(
+    Future<Session> Function() request, {
+    bool registering = false,
+  }) async {
+    if (state != AuthState.signedOut) return null;
     _set(AuthState.authenticating);
+    late final Session result;
     try {
-      final result = await repository.login(email, password);
-      await store.write(result.token);
-      _activate(result);
+      result = await request();
     } on ApiFailure catch (e) {
-      _set(AuthState.signedOut, e.message);
+      _set(AuthState.signedOut);
+      return e.message;
     } catch (_) {
-      _set(AuthState.signedOut, 'No pudimos guardar la sesión en este equipo.');
+      _set(AuthState.signedOut);
+      return ApiFailure.service.message;
     }
+    try {
+      await store.write(result.token);
+    } catch (_) {
+      _set(AuthState.signedOut);
+      return registering
+          ? 'Tu cuenta se creó, pero no pudimos guardar la sesión. Inicia sesión.'
+          : 'No pudimos guardar la sesión en este equipo.';
+    }
+    _activate(result);
+    return null;
   }
 
   Future<void> logout({bool expired = false}) async {

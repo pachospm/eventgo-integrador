@@ -26,6 +26,14 @@ class MemoryStore implements TokenStore {
 class FakeAuth implements AuthRepository {
   ApiFailure? error;
   int calls = 0;
+  int registrations = 0;
+  @override
+  Future<Session> register(String name, String email, String password) async {
+    registrations++;
+    if (error != null) throw error!;
+    return Session('new-$registrations', User(4, name, email));
+  }
+
   @override
   Future<Session> login(String email, String password) async {
     calls++;

@@ -64,24 +64,43 @@ class SecureTokenStore implements TokenStore {
 
 abstract interface class AuthRepository {
   Future<Session> login(String email, String password);
+  Future<Session> register(String name, String email, String password);
   Future<User> me(String token);
 }
 
 class ApiAuthRepository implements AuthRepository {
   ApiAuthRepository(this.api);
   final ApiClient api;
+
+  Session _parseSession(Object? data) {
+    final json = data as Json;
+    final token = json['accessToken'] as String;
+    if (token.isEmpty ||
+        json['tokenType'] != 'Bearer' ||
+        (json['expiresIn'] as int) <= 0) {
+      throw const FormatException();
+    }
+    return Session(token, User.fromJson(json['user']));
+  }
+
   @override
-  Future<Session> login(String email, String password) =>
-      api.request('auth/login', (data) {
-        final json = data as Json;
-        final token = json['accessToken'] as String;
-        if (token.isEmpty ||
-            json['tokenType'] != 'Bearer' ||
-            (json['expiresIn'] as int) <= 0) {
-          throw const FormatException();
-        }
-        return Session(token, User.fromJson(json['user']));
-      }, body: {'email': email.trim().toLowerCase(), 'password': password});
+  Future<Session> login(String email, String password) => api.request(
+    'auth/login',
+    _parseSession,
+    body: {'email': email.trim().toLowerCase(), 'password': password},
+  );
+
+  @override
+  Future<Session> register(String name, String email, String password) =>
+      api.request(
+        'auth/register',
+        _parseSession,
+        body: {
+          'name': name.trim().replaceAll(RegExp(r'\s+'), ' '),
+          'email': email.trim().toLowerCase(),
+          'password': password,
+        },
+      );
 
   @override
   Future<User> me(String token) =>

@@ -74,6 +74,64 @@ void main() {
     },
   );
 
+  test(
+    'registro normaliza el nombre y correo, recibe 201 y reconoce duplicados',
+    () async {
+      var calls = 0;
+      final secret = ' ${'x' * 8} ';
+      final api = ApiClient(
+        Uri.parse('https://example.org/api/v1/'),
+        MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/v1/auth/register');
+          expect(request.headers.containsKey('Authorization'), isFalse);
+          expect(jsonDecode(request.body), {
+            'name': 'Ana Ruiz',
+            'email': 'ana@example.test',
+            'password': secret,
+          });
+          if (++calls > 1) return http.Response('', 409);
+          return http.Response(
+            jsonEncode({
+              'accessToken': 'new-token',
+              'tokenType': 'Bearer',
+              'expiresIn': 900,
+              'user': {
+                'id': 7,
+                'name': 'Ana Ruiz',
+                'email': 'ana@example.test',
+              },
+            }),
+            201,
+          );
+        }),
+      );
+      addTearDown(api.close);
+      final repo = ApiAuthRepository(api);
+      Future<Session> register() =>
+          repo.register(' Ana   Ruiz ', ' Ana@Example.Test ', secret);
+      final session = await register();
+      expect(session.token, 'new-token');
+      expect(session.user.name, 'Ana Ruiz');
+      await expectLater(register(), throwsA(ApiFailure.accountExists));
+    },
+  );
+
+  test(
+    'avisa si la cuenta se creó y el equipo no pudo guardar la sesión',
+    () async {
+      final store = MemoryStore()..fail = true;
+      final auth = AuthProvider(FakeAuth(), store);
+      addTearDown(auth.dispose);
+      await auth.restore();
+      final message = await auth.register('Ana', user.email, 'a' * 8);
+      expect(message, contains('Tu cuenta se creó'));
+      expect(auth.state, AuthState.signedOut);
+      expect(auth.session, isNull);
+      expect(store.token, isNull);
+    },
+  );
+
   for (final (code, failure) in [
     (401, ApiFailure.expired),
     (429, ApiFailure.limited),

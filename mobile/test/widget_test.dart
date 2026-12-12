@@ -22,6 +22,9 @@ void main() {
   final password = find.byKey(const Key('password'));
   final submit = find.byKey(const Key('submit'));
   final search = find.byKey(const Key('search'));
+  final openRegister = find.byKey(const Key('openRegister'));
+  final name = find.byKey(const Key('name'));
+  final confirmation = find.byKey(const Key('confirmPassword'));
 
   Future<void> launch(
     WidgetTester tester, {
@@ -77,6 +80,76 @@ void main() {
       expect(email, findsOneWidget);
       expect(store.token, isNull);
       expect(find.byType(EventCard), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'registro valida los campos y abre el catálogo con la sesión nueva',
+    (tester) async {
+      await launch(tester);
+      await tap(tester, openRegister);
+      await tap(tester, submit);
+      expect(
+        find.text('Ingresa un nombre de 2 a 80 caracteres.'),
+        findsOneWidget,
+      );
+      expect(find.text('Ingresa un correo válido.'), findsOneWidget);
+      await tester.enterText(name, 'Sofía Torres');
+      await tester.enterText(email, 'sofia@example.test');
+      await tester.enterText(password, 'corta');
+      await tester.enterText(confirmation, 'otra');
+      await tap(tester, submit);
+      expect(find.textContaining('al menos 8 caracteres'), findsOneWidget);
+      expect(find.text('Las contraseñas no coinciden.'), findsOneWidget);
+      final longPassword = 'ñ' * 37;
+      await tester.enterText(password, longPassword);
+      await tester.enterText(confirmation, longPassword);
+      await tap(tester, submit);
+      expect(find.textContaining('demasiado larga'), findsOneWidget);
+      expect(auth.registrations, 0);
+
+      await tester.enterText(password, 'a' * 8);
+      await tester.enterText(confirmation, 'a' * 8);
+      await tap(tester, find.byTooltip('Mostrar confirmación'));
+      expect(find.byTooltip('Ocultar confirmación'), findsOneWidget);
+      expect(find.byTooltip('Mostrar contraseña'), findsOneWidget);
+      await tap(tester, submit);
+      expect(auth.registrations, 1);
+      expect(auth.calls, 0);
+      expect(store.token, 'new-1');
+      expect(find.text('¡Hola, Sofía!'), findsOneWidget);
+      await tap(tester, find.byTooltip('Menú de usuario'));
+      await tap(tester, find.text('Cerrar sesión'));
+      expect(openRegister, findsOneWidget);
+      expect(name, findsNothing);
+      expect(store.token, isNull);
+    },
+  );
+
+  testWidgets(
+    'el registro admite texto grande y permite volver tras un correo repetido',
+    (tester) async {
+      await launch(tester, width: 320, height: 650, scale: 2);
+      await tap(tester, openRegister);
+      await tester.enterText(name, 'Ana');
+      await tester.enterText(email, user.email);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await tester.enterText(password, 'a' * 8);
+      await tester.enterText(confirmation, 'a' * 8);
+      await tester.pumpAndSettle();
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      auth.error = ApiFailure.accountExists;
+      await tap(tester, submit);
+      expect(find.text(ApiFailure.accountExists.message), findsOneWidget);
+      expect(find.text(user.email), findsOneWidget);
+      expect(store.token, isNull);
+      await tap(tester, find.byKey(const Key('backToLogin')));
+      expect(find.text(ApiFailure.accountExists.message), findsNothing);
+      expect(openRegister, findsOneWidget);
+      await tap(tester, openRegister);
+      await tap(tester, find.byTooltip('Volver a iniciar sesión'));
+      expect(openRegister, findsOneWidget);
     },
   );
 

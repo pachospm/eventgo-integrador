@@ -35,14 +35,24 @@ class _EventGoState extends State<EventGo> {
     redirect: (context, state) {
       final destination = switch (auth.state) {
         AuthState.authenticated => '/inicio',
-        AuthState.signedOut || AuthState.authenticating => '/login',
+        AuthState.signedOut || AuthState.authenticating =>
+          state.uri.path == '/login/registro' ? '/login/registro' : '/login',
         _ => '/',
       };
       return state.uri.path == destination ? null : destination;
     },
     routes: [
       GoRoute(path: '/', builder: (_, _) => const SessionGate()),
-      GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+      GoRoute(
+        path: '/login',
+        builder: (_, _) => const LoginScreen(),
+        routes: [
+          GoRoute(
+            path: 'registro',
+            builder: (_, _) => const LoginScreen(registering: true),
+          ),
+        ],
+      ),
       GoRoute(
         path: '/inicio',
         builder: (_, _) {

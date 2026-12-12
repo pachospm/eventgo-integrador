@@ -21,6 +21,7 @@ Uri get apiBaseUrl {
 
 enum ApiFailure implements Exception {
   credentials('Correo o contraseña incorrectos.'),
+  accountExists('Este correo ya está registrado. Inicia sesión con tu cuenta.'),
   expired('Tu sesión venció. Inicia sesión de nuevo.'),
   network('No pudimos conectar. Revisa tu conexión.'),
   timeout('La conexión tardó demasiado. Inténtalo de nuevo.'),
@@ -64,11 +65,16 @@ class ApiClient {
               .timeout(const Duration(seconds: 12));
       switch (response.statusCode) {
         case 200:
+        case 201:
           return parse(jsonDecode(utf8.decode(response.bodyBytes)));
         case 400:
           throw ApiFailure.invalid;
         case 401:
           throw token == null ? ApiFailure.credentials : ApiFailure.expired;
+        case 409:
+          throw path == 'auth/register'
+              ? ApiFailure.accountExists
+              : ApiFailure.invalid;
         case 429:
           throw ApiFailure.limited;
         default:
