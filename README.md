@@ -1,11 +1,14 @@
 # EventGo
 
-Aplicación de aula para iniciar sesión, descubrir eventos colombianos, buscar, filtrar y cerrar sesión. La API consulta PostgreSQL. El catálogo de demostración tiene 12 eventos ficticios, seis categorías, tres destacados y dos actividades gratuitas.
+Aplicación de aula para crear una cuenta, iniciar sesión, descubrir eventos colombianos, buscar, filtrar y cerrar sesión. La API consulta PostgreSQL. El catálogo de demostración tiene 12 eventos ficticios, seis categorías, tres destacados y dos actividades gratuitas.
 
-<p>
-  <img src="docs/screenshots/login.png" alt="Inicio de sesión en el simulador de iOS" width="260">
-  <img src="docs/screenshots/home.png" alt="Exploración de eventos en el simulador de iOS" width="260">
-</p>
+## Crear una cuenta
+
+1. Abre EventGo y toca **Crear cuenta** debajo de **Iniciar sesión**. Si ya estás en Inicio, abre el menú de usuario y toca **Cerrar sesión**.
+2. Escribe tu nombre y un correo que no se haya registrado en esa instalación. Para los ejercicios puedes usar una dirección ficticia como `sofia@example.test`.
+3. Elige una contraseña de al menos 8 caracteres y un máximo de 72 bytes en UTF-8. Confírmala y toca **Crear cuenta**.
+
+La aplicación abre el catálogo de inmediato. En el siguiente acceso usa el mismo correo y contraseña. La cuenta queda en la base de datos de la API que usaste. Cada instalación local tiene su propia base. El registro funciona sin enviar correos de verificación.
 
 ## Requisitos
 
@@ -48,7 +51,7 @@ npm run start:dev
 
 Deja esa terminal abierta. En otra verifica `curl -fsS http://127.0.0.1:3000/api/v1/health`. La respuesta debe ser `{"status":"ok"}`. En desarrollo puedes consultar [Swagger](http://127.0.0.1:3000/api/v1/docs). Adapta el puerto al valor de `PORT`.
 
-**Cuenta de desarrollo**. Consulta `SEED_USER_EMAIL` y `SEED_USER_PASSWORD` en tu archivo privado `backend/.env`. El script genera una contraseña distinta en cada instalación nueva. Si configuraste los archivos manualmente, completa también la contraseña de la base en `DATABASE_URL`.
+Si prefieres la cuenta de demostración, consulta `SEED_USER_EMAIL` y `SEED_USER_PASSWORD` en tu archivo privado `backend/.env`. El script genera una contraseña distinta en cada instalación nueva. Si configuraste los archivos manualmente, completa también la contraseña de la base en `DATABASE_URL`.
 
 Para cambiarla edita `SEED_USER_EMAIL` y `SEED_USER_PASSWORD` en `backend/.env` y vuelve a ejecutar `npm run seed`. Usa un correo válido y una contraseña ficticia de al menos ocho caracteres y máximo 72 bytes. El seed solo acepta `development` o `test`. Actualiza la cuenta identificada por `demoKey` y renueva las fechas de los eventos demo a partir del día local de Bogotá, cada tres días. Las claves estables evitan duplicados. Una colisión de correo con otra cuenta cancela la transacción. No asigna identificadores de estudiantes ni escribe compras.
 
@@ -97,7 +100,17 @@ cd ..
 node scripts/test-mobile.cjs -d ID_DEL_SIMULADOR
 ```
 
-La prueba móvil usa el servicio de desarrollo o Docker con los datos de ejemplo. Ejecútala en un simulador de prueba, pues inicia y cierra la sesión. El script lee la cuenta ficticia de `backend/.env`, entrega solo esos dos valores a la prueba en un archivo temporal y lo elimina al terminar. No compartas los ejecutables de las pruebas. Consulta [los resultados y el recorrido manual](docs/VERIFICATION.md).
+La prueba móvil usa el servicio de desarrollo o Docker con los datos de ejemplo. Ejecútala en un simulador de prueba, pues inicia y cierra la sesión. El script lee la cuenta ficticia de `backend/.env`, entrega solo esos dos valores a la prueba en un archivo temporal y lo elimina al terminar. No compartas los ejecutables de las pruebas.
+
+### Prueba del registro en el emulador
+
+Con `test-db` activo y la API ya compilada, ejecuta `node test/run.cjs --serve` desde `backend/`. El servicio temporal escucha en el puerto 3012. En otra terminal, desde `mobile/`, ejecuta el siguiente comando para el simulador de iOS. Para el emulador de Android cambia `127.0.0.1` por `10.0.2.2`.
+
+```sh
+flutter test -d ID_DEL_SIMULADOR --dart-define=API_BASE_URL=http://127.0.0.1:3012/api/v1 integration_test/register_test.dart
+```
+
+La prueba crea una cuenta temporal, abre el catálogo, cierra sesión y vuelve a entrar. Al terminar, detén la API de prueba con Ctrl+C y ejecuta `docker compose --profile test stop test-db` desde la raíz.
 
 ## Problemas frecuentes
 
@@ -109,10 +122,8 @@ La prueba móvil usa el servicio de desarrollo o Docker con los datos de ejemplo
 | Cliente Prisma sin generar o error de módulos | Ejecuta `npm ci` y `npx prisma generate` en `backend/` con Node 24. Usa los scripts incluidos y el cliente de `@prisma/client`. |
 | Error de Compose o Dockerfile | Valida `docker compose config --quiet` en la raíz. El contexto es `backend/`. Allí deben estar Dockerfile, el lockfile y el esquema. |
 | El móvil no conecta | Verifica health desde el host, el prefijo `/api/v1` y la dirección del emulador. Reinicia Flutter al cambiar `--dart-define`. Una falla de red al restaurar permite reintentar. |
-| Sin eventos o HTTP 429 | Para renovar fechas ejecuta el seed local de nuevo. Tras diez intentos de acceso por IP en un minuto, espera a que venza el límite. |
+| Sin eventos o HTTP 429 | Para renovar fechas ejecuta el seed local de nuevo. El inicio de sesión y el registro permiten diez intentos por IP y por minuto cada uno. |
 
 ## Alcance del curso
 
-La interfaz funcional cubre Login e Inicio. El detalle, carrito, checkout, pago, ticket QR, historial, perfil y notificaciones quedan para los estudiantes. No hay registro, recuperación de contraseña, autenticación social, servicios de correo ni pagos reales.
-
-Consulta la [arquitectura](docs/ARCHITECTURE.md), el [contrato REST](docs/API.md), el [inventario para estudiantes](docs/STUDENT_STARTER.md) y las [fuentes de recursos gráficos](docs/ASSETS.md).
+La interfaz funcional cubre registro, inicio de sesión y exploración de eventos. El detalle, carrito, checkout, pago, ticket QR, historial, perfil y notificaciones quedan para los estudiantes. La aplicación aún no incluye recuperación de contraseña, autenticación social, servicios de correo ni pagos reales.
